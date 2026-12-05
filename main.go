@@ -2,8 +2,10 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"os/signal"
@@ -11,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/csmith/envflag/v2"
+	"github.com/csmith/slogflags"
 )
 
 var (
@@ -20,6 +23,7 @@ var (
 
 func main() {
 	envflag.Parse()
+	slogflags.Logger(slogflags.WithSetDefault(true))
 	sigWait := make(chan os.Signal, 1)
 	signal.Notify(sigWait, os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT)
 	done := make(chan bool, 1)
@@ -28,23 +32,26 @@ func main() {
 		done <- true
 	}()
 
-	fmt.Println("Starting Identd")
+	slog.Info("Starting identd", "port", *port)
 	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
 	if err != nil {
-		fmt.Printf("Unable to listen: %s\r\n", err.Error())
+		slog.Error("Unable to listen", "error", err)
 		return
 	}
 	go handleConnections(listener)
 	<-done
 	_ = listener.Close()
-	fmt.Println("Exiting.")
+	slog.Info("Exiting")
 }
 
 func handleConnections(listener net.Listener) {
 	for {
 		c, err := listener.Accept()
+		if errors.Is(err, net.ErrClosed) {
+			break
+		}
 		if err != nil {
-			fmt.Println(err)
+			slog.Error("Unable to accept connection", "error", err)
 			break
 		}
 		go handleConnection(c)
